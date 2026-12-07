@@ -1,0 +1,341 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Маршрутизация доставки · Алматы</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Unbounded:wght@500;700&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<nav class="top">
+  <span class="brand">Delivery Routing · Алматы</span>
+  <div class="dots" id="dots"></div>
+  <span class="counter mono" id="counter">1 / 10</span>
+</nav>
+
+<section class="slide" data-title="Титул">
+  <div class="split">
+    <div class="stack">
+      <div class="eyebrow">CSS 222 Algorithms · проектная работа</div>
+      <h1>Маршрутизация доставки по реальным улицам Алматы</h1>
+      <p class="lede">Курьер выезжает со склада, объезжает N адресов и возвращается. Нужно найти порядок объезда с минимальным пробегом по настоящей дорожной сети, а не по прямой.</p>
+      <div class="chips">
+        <span class="chip"><b id="st-nodes">—</b> перекрёстков</span>
+        <span class="chip"><b id="st-edges">—</b> участков дорог</span>
+        <span class="chip"><b id="st-points">—</b> реальных аптек</span>
+        <span class="chip">данные: OpenStreetMap</span>
+      </div>
+      <div class="chips">
+        <span class="chip ghost">Shortest Paths</span><span class="chip ghost">Greedy</span><span class="chip ghost">Dynamic Programming</span><span class="chip ghost">MST</span><span class="chip ghost">Backtracking · NP</span>
+      </div>
+      <p class="hint">← → или клик по точкам сверху — переключение слайдов</p>
+    </div>
+    <div class="mapbox" id="map-title"></div>
+  </div>
+</section>
+
+<section class="slide" data-title="Проблема">
+  <div class="stack wide">
+    <div class="eyebrow">01 · проблема</div>
+    <h2>«Развезти заказы» — это две разные задачи</h2>
+    <div class="grid2">
+      <div class="card">
+        <h3><span class="tag">Уровень 1</span> Как доехать из A в B</h3>
+        <p>Перекрёстки — вершины, участки улиц — рёбра с длиной в метрах. Ищем путь минимальной суммарной длины. Решается <b>Дейкстрой</b> за O((V+E) log V), то есть быстро.</p>
+        <p class="muted">Нюанс Алматы: половина улиц в центре односторонние, граф ориентированный.</p>
+      </div>
+      <div class="card">
+        <h3><span class="tag t">Уровень 2</span> В каком порядке объезжать</h3>
+        <p>Расстояния между всеми точками уже известны из уровня 1. Нужен самый короткий цикл через все точки — <b>задача коммивояжёра (TSP)</b>, NP-трудная.</p>
+        <table class="tbl compact">
+          <thead><tr><th>Адресов</th><th class="r">Вариантов порядка (n−1)!</th></tr></thead>
+          <tbody>
+            <tr><td>5</td><td class="r">120</td></tr>
+            <tr><td>10</td><td class="r">3 628 800</td></tr>
+            <tr><td>15</td><td class="r">1.3 · 10¹²</td></tr>
+            <tr><td>30</td><td class="r">2.7 · 10³²</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+    <div class="flow">
+      <div class="fstep">Точки доставки<br><span>lat, lon</span></div><i>→</i>
+      <div class="fstep">Привязка к перекрёстку<br><span>ближайшая вершина</span></div><i>→</i>
+      <div class="fstep own">Дейкстра × N<br><span>от каждой точки</span></div><i>→</i>
+      <div class="fstep own">Матрица N×N<br><span>км по дорогам</span></div><i>→</i>
+      <div class="fstep own">TSP<br><span>порядок объезда</span></div><i>→</i>
+      <div class="fstep">Маршрут на карте<br><span>склейка путей из prev[]</span></div>
+    </div>
+  </div>
+</section>
+
+<section class="slide" data-title="Данные">
+  <div class="split">
+    <div class="stack">
+      <div class="eyebrow">02 · датасет</div>
+      <h2>Реальные данные из OpenStreetMap</h2>
+      <p>Граф и точки доставки не сгенерированы — они скачаны скриптом <code>data/download_osm.py</code> через <b>Overpass API</b> (открытый API OpenStreetMap, лицензия ODbL).</p>
+      <div class="card tight">
+        <div class="stat"><span>Область</span><span>центр Алматы, ~6.5 × 5.5 км</span></div>
+        <div class="stat"><span>Дороги</span><span>highway = primary … residential</span></div>
+        <div class="stat"><span>Перекрёстков (вершин)</span><span id="d-nodes">—</span></div>
+        <div class="stat"><span>Направленных рёбер</span><span id="d-edges">—</span></div>
+        <div class="stat"><span>Аптек (amenity=pharmacy)</span><span id="d-points">—</span></div>
+        <div class="stat"><span>Пар точек с разной длиной туда/обратно</span><span id="d-asym">—</span></div>
+        <div class="stat"><span>Дорога длиннее прямой в среднем в</span><span id="d-detour">—</span></div>
+      </div>
+      <ol class="steps">
+        <li>Скачиваем все улицы (way) и их точки (node).</li>
+        <li>Режем улицы на перекрёстках: ребро = кусок улицы между двумя перекрёстками, вес = сумма haversine по изгибам.</li>
+        <li><code>oneway=yes</code> → ребро только в одну сторону.</li>
+        <li>Оставляем сильно связную часть, чтобы из любой точки можно было доехать в любую.</li>
+      </ol>
+    </div>
+    <div class="mapbox" id="map-data"></div>
+  </div>
+</section>
+
+<section class="slide" data-title="Архитектура">
+  <div class="stack wide">
+    <div class="eyebrow">03 · архитектура</div>
+    <h2>Три независимые части</h2>
+    <div class="arch">
+      <div class="col own">
+        <h3>algorithms/</h3>
+        <p class="muted">вся логика, без внешних библиотек</p>
+        <div class="file"><b>graph.py</b> список смежности, привязка точки к вершине, восстановление пути</div>
+        <div class="file"><b>dijkstra.py</b> Дейкстра на куче + версия O(V²) + BFS</div>
+        <div class="file"><b>astar.py</b> A* с эвристикой «по прямой»</div>
+        <div class="file"><b>matrix.py</b> матрица N×N по дорогам и по прямой</div>
+        <div class="file"><b>tsp.py</b> NN, 2-opt, MST, Held-Karp, Branch&amp;Bound</div>
+        <div class="file"><b>compare.py</b> запуск всех методов на одной матрице</div>
+      </div>
+      <div class="col">
+        <h3>backend/main.py</h3>
+        <p class="muted">FastAPI, только вызывает algorithms/</p>
+        <div class="file mono">GET /api/graph</div>
+        <div class="file mono">GET /api/points</div>
+        <div class="file mono">GET /api/shortest?s=&amp;t=</div>
+        <div class="file mono">POST /api/route</div>
+        <div class="file mono">GET /api/bench</div>
+      </div>
+      <div class="col">
+        <h3>frontend/</h3>
+        <p class="muted">эта презентация, Leaflet + Chart.js</p>
+        <div class="file"><b>common.js</b> загрузка, карты, слайды</div>
+        <div class="file"><b>shortest.js</b> трейс Дейкстры / A*</div>
+        <div class="file"><b>route.js</b> маршрут курьера</div>
+        <div class="file"><b>experiments.js</b> графики и выводы</div>
+      </div>
+      <div class="col">
+        <h3>data/ · experiments/</h3>
+        <p class="muted">запускаются один раз</p>
+        <div class="file"><b>download_osm.py</b> → almaty_graph.json, pharmacies.csv</div>
+        <div class="file"><b>bench.py</b> → results.json</div>
+        <div class="file"><b>tests/</b> сверка с networkx и полным перебором</div>
+      </div>
+    </div>
+    <div class="callout">Пример: клик по карте → <code>GET /api/shortest?s=812&amp;t=1930</code> → <code>dijkstra(g, s, t, trace=True)</code> записывает каждый шаг (какую вершину достали из кучи, кого релаксировали, что лежит наверху кучи) → JSON → браузер проигрывает шаги на карте.</div>
+  </div>
+</section>
+
+<section class="slide" data-title="Уровень 1">
+  <div class="stack wide">
+    <div class="head-row">
+      <div><div class="eyebrow">04 · уровень 1 · кратчайший путь</div><h2>Дейкстра по шагам на графе Алматы</h2></div>
+      <p class="muted small">Клик по карте ставит старт, следующий клик — финиш.</p>
+    </div>
+    <div class="bench">
+      <div class="bar">
+        <div class="seg" id="sp-algo">
+          <button data-a="dijkstra" aria-pressed="true">Дейкстра</button>
+          <button data-a="astar" aria-pressed="false">A*</button>
+          <button data-a="bfs" aria-pressed="false">BFS</button>
+        </div>
+        <button id="sp-step">Шаг</button>
+        <button id="sp-play" class="primary">▶ Анимация</button>
+        <button id="sp-end">В конец</button>
+        <button id="sp-reset">Сброс</button>
+        <label class="inline">скорость <input type="range" id="sp-speed" min="1" max="40" value="6"></label>
+      </div>
+      <div class="bench-body">
+        <div class="mapbox tall" id="map-sp"></div>
+        <div class="side">
+          <div>
+            <div class="stat"><span>Шаг</span><span id="sp-i">0</span></div>
+            <div class="stat"><span>Посещено вершин</span><span id="sp-vis">0</span></div>
+            <div class="stat"><span>Размер кучи</span><span id="sp-size">0</span></div>
+            <div class="stat"><span>Текущая вершина</span><span id="sp-cur">—</span></div>
+            <div class="stat"><span>Итог</span><span id="sp-res">—</span></div>
+          </div>
+          <div>
+            <div class="label" id="sp-heap-title">Верх кучи (dist, вершина)</div>
+            <div class="pq" id="sp-heap"></div>
+          </div>
+          <div>
+            <div class="label">Лог</div>
+            <div class="log" id="sp-log"></div>
+          </div>
+          <div class="legend">
+            <span><i style="background:var(--teal)"></i>посещена</span>
+            <span><i style="background:var(--amber)"></i>в куче</span>
+            <span><i style="background:var(--accent)"></i>текущая / путь</span>
+          </div>
+        </div>
+      </div>
+      <div class="scroll"><table class="tbl" id="sp-table">
+        <thead><tr><th>Метод для этой пары</th><th class="r">Длина пути</th><th class="r">Посещено вершин</th><th class="r">Время, мс</th><th>Комментарий</th></tr></thead>
+        <tbody></tbody>
+      </table></div>
+    </div>
+  </div>
+</section>
+
+<section class="slide" data-title="Уровень 2">
+  <div class="stack wide">
+    <div class="head-row">
+      <div><div class="eyebrow">05 · уровень 2 · порядок объезда</div><h2>Маршрут курьера по аптекам</h2></div>
+      <p class="muted small">Клик по аптеке добавляет / убирает её. Чёрная точка — склад.</p>
+    </div>
+    <div class="bench">
+      <div class="bar">
+        <label class="inline">точек <select id="rt-n"></select></label>
+        <button id="rt-rand">Случайные аптеки</button>
+        <button id="rt-clear">Очистить</button>
+        <button id="rt-run" class="primary">Построить маршрут</button>
+        <button id="rt-anim">▶ Как алгоритм строил</button>
+        <span class="status" id="rt-status"></span>
+      </div>
+      <div class="bench-body">
+        <div class="mapbox tall" id="map-rt"></div>
+        <div class="side">
+          <div>
+            <div class="stat"><span>Адресов + склад</span><span id="rt-cnt">—</span></div>
+            <div class="stat"><span>Возможных порядков</span><span id="rt-perm">—</span></div>
+            <div class="stat"><span>Дейкстра × N, мс</span><span id="rt-mx">—</span></div>
+            <div class="stat"><span>Показан</span><span id="rt-sel">—</span></div>
+            <div class="stat"><span>Длина</span><span id="rt-len">—</span></div>
+          </div>
+          <div class="callout small" id="rt-explain">Выбери точки и нажми «Построить маршрут».</div>
+          <div>
+            <div class="label">Порядок объезда</div>
+            <div class="order" id="rt-order"></div>
+          </div>
+        </div>
+      </div>
+      <div class="scroll"><table class="tbl" id="rt-table">
+        <thead><tr><th>Метод</th><th>Тип</th><th class="r">Длина, км</th><th class="r">От оптимума</th><th class="r">Время, мс</th><th>Сложность</th></tr></thead>
+        <tbody></tbody>
+      </table></div>
+      <details class="mx" id="rt-mx-box"><summary>Матрица расстояний N×N — вход для TSP</summary>
+        <div class="seg" id="rt-mx-kind"><button data-k="road" aria-pressed="true">по дорогам</button><button data-k="air" aria-pressed="false">по прямой</button></div>
+        <div class="scroll"><table class="matrix" id="rt-matrix"></table></div>
+      </details>
+    </div>
+  </div>
+</section>
+
+<section class="slide" data-title="Эксперименты">
+  <div class="stack wide">
+    <div class="eyebrow">06 · эксперименты · experiments/bench.py</div>
+    <h2>Скорость против качества</h2>
+    <p class="muted small">Случайные наборы реальных аптек, все методы на одних и тех же данных: n = 5…12 по 10 наборов, n = 20, 50, 100 по 8 наборов. Оптимум — Held-Karp (для n ≤ 12), иначе лучший найденный.</p>
+    <div class="charts">
+      <div class="chart"><h3>Время работы TSP, мс (лог. шкала)</h3><canvas id="ch-time"></canvas><p class="takeaway" id="tk-time"></p></div>
+      <div class="chart"><h3>Насколько длиннее оптимума, %</h3><canvas id="ch-gap"></canvas><p class="takeaway" id="tk-gap"></p></div>
+      <div class="chart"><h3>Пробег: «как пришли заказы» vs наш, км</h3><canvas id="ch-naive"></canvas><p class="takeaway" id="tk-naive"></p></div>
+      <div class="chart"><h3>Уровень 1: посещено вершин и время</h3><canvas id="ch-sp"></canvas><p class="takeaway" id="tk-sp"></p></div>
+    </div>
+  </div>
+</section>
+
+<section class="slide" data-title="Почему наш">
+  <div class="stack wide">
+    <div class="eyebrow">07 · выводы</div>
+    <h2>Почему наш подход</h2>
+    <div class="ours">
+      <div><b>Наш подход</b> = матрица по реальным дорогам (Дейкстра × N) + <b>Held-Karp</b>, пока точек ≤ 12 (точный ответ за миллисекунды), и <b>NN + 2-opt</b> дальше (почти оптимум, полиномиально).</div>
+    </div>
+    <div class="vs">
+      <div class="vcard"><div class="big" id="w-naive">—</div><div><b>против «как пришли заказы»</b><p>Если везти в порядке поступления, пробег растёт с каждым адресом. На 20 точках наш маршрут короче в <span data-v="naiveX20"></span> раза.</p></div></div>
+      <div class="vcard"><div class="big" id="w-nn">—</div><div><b>против жадного (NN)</b><p>«Езжай к ближайшему» выглядит разумно, но в конце приходится возвращаться через весь город. В среднем на <span data-v="nnGap"></span> длиннее оптимума, у нас <span data-v="ourGapLarge"></span> даже на 100 точках.</p></div></div>
+      <div class="vcard"><div class="big" id="w-mst">—</div><div><b>против MST-обхода</b><p>Гарантирует ≤ 2·OPT только для симметричных расстояний. На односторонних улицах Алматы теряет в среднем <span data-v="mstGap"></span>.</p></div></div>
+      <div class="vcard"><div class="big" id="w-hk">—</div><div><b>против чистого точного метода</b><p>Held-Karp растёт примерно в <span data-v="hkGrowth"></span> раза на каждую новую точку, B&amp;B ещё быстрее. На 100 точках это 2⁹⁹ состояний — не посчитать. 2-opt на 100 точках: <span data-v="opt100"></span>.</p></div></div>
+      <div class="vcard"><div class="big" id="w-air">—</div><div><b>против расчёта «по прямой»</b><p>Порядок по прямой иногда угадывается, но реальный пробег по дорогам в среднем в <span data-v="detour"></span> раза больше прямой, и для <span data-v="asym"></span> пар длина туда ≠ обратно. Без графа план и стоимость доставки врут.</p></div></div>
+      <div class="vcard"><div class="big" id="w-sp">—</div><div><b>уровень 1: куча и A*</b><p>Дейкстра на куче быстрее версии O(V²) в <span data-v="heapX"></span> раз. A* посещает в <span data-v="astarX"></span> раза меньше вершин. BFS даёт путь на <span data-v="bfsExtra"></span> длиннее — он считает рёбра, а не метры.</p></div></div>
+    </div>
+  </div>
+</section>
+
+<section class="slide" data-title="Бизнес">
+  <div class="stack wide">
+    <div class="eyebrow">08 · бизнес-ценность</div>
+    <h2>Кому и зачем это нужно</h2>
+    <div class="grid3">
+      <div class="card"><h3>Аптечные сети</h3><p class="muted">Развоз заказов из интернет-аптеки и перемещение товара между филиалами. Десятки точек в день на одного курьера.</p></div>
+      <div class="card"><h3>Доставка продуктов и e-commerce</h3><p class="muted">Dark store / склад → клиенты. Маршрут пересчитывается под каждую волну заказов.</p></div>
+      <div class="card"><h3>Малый бизнес</h3><p class="muted">Цветы, кондитерские, химчистки: у них нет TMS за деньги, диспетчер строит маршрут «на глаз».</p></div>
+    </div>
+    <div class="grid2">
+      <div class="card">
+        <h3>Какую проблему решаем</h3>
+        <p>Топливо и время курьера — главные переменные расходы доставки. Маршрут «в порядке заказов» или «на глаз» даёт лишний пробег, опоздания и меньше заказов за смену. Мы считаем по реальным улицам с односторонним движением и даём порядок объезда за доли секунды.</p>
+        <p class="muted">Похожие коммерческие решения: Яндекс Маршрутизация, Dextra TMS. Наш проект — их ядро в упрощённом виде.</p>
+      </div>
+      <div class="card calc">
+        <h3>Оценка экономии</h3>
+        <div class="calc-grid">
+          <label>Курьеров<input type="number" id="c-cour" value="10" min="1"></label>
+          <label>Км в день на курьера<input type="number" id="c-km" value="80" min="1"></label>
+          <label>₸ за км (бензин + износ)<input type="number" id="c-cost" value="45" min="1"></label>
+          <label>Экономия пробега, %<input type="number" id="c-pct" value="10" min="0" max="90"></label>
+        </div>
+        <div class="calc-out"><div><span>в месяц (26 дней)</span><b id="c-money">—</b></div><div><span>км в месяц</span><b id="c-kmout">—</b></div></div>
+        <p class="muted small" id="c-note"></p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="slide" data-title="Итог">
+  <div class="stack wide">
+    <div class="eyebrow">09 · итог</div>
+    <h2>Что сделано и что дальше</h2>
+    <div class="grid2">
+      <div class="card">
+        <h3>Сделано</h3>
+        <ul>
+          <li>Граф дорог центра Алматы из OpenStreetMap, с односторонними улицами</li>
+          <li>Все алгоритмы написаны с нуля: Дейкстра (куча и O(V²)), A*, BFS, NN, 2-opt, MST-обход, Held-Karp, Branch &amp; Bound</li>
+          <li>Корректность сверена с networkx и полным перебором (tests/)</li>
+          <li>Эксперименты: время, качество, экономия пробега</li>
+          <li>Веб-приложение с пошаговым трейсом алгоритмов</li>
+        </ul>
+      </div>
+      <div class="card">
+        <h3>Ограничения и развитие</h3>
+        <ul>
+          <li><b>Пробки:</b> вес ребра = время из данных о трафике (например, API 2GIS) вместо метров — алгоритмы те же</li>
+          <li><b>Несколько курьеров и вместимость:</b> задача CVRP, алгоритм Clarke-Wright</li>
+          <li><b>Окна доставки:</b> VRPTW, проверка времени прибытия в 2-opt</li>
+          <li><b>Весь город:</b> ~50 тыс. вершин — A* и предподсчёт (contraction hierarchies)</li>
+        </ul>
+      </div>
+    </div>
+    <h2 class="thanks">Спасибо! Вопросы?</h2>
+  </div>
+</section>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<script src="common.js"></script>
+<script src="shortest.js"></script>
+<script src="route.js"></script>
+<script src="experiments.js"></script>
+</body>
+</html>
