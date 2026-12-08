@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Delivery Routing on the Street Network of Almaty</title>
+<style>
+@page { size: A4; margin: 17mm 18mm 18mm; }
+* { box-sizing: border-box; }
+body { margin: 0; font: 10.4pt/1.45 Charter, "Iowan Old Style", Georgia, serif; color: #1b252e; }
+h1, h2, h3, .sans, table, figcaption, .meta, .box b { font-family: "Helvetica Neue", Helvetica, Arial, sans-serif; }
+h1 { font-size: 21pt; line-height: 1.15; margin: 0 0 4pt; letter-spacing: -.01em; }
+.sub { font: 12pt "Helvetica Neue", Helvetica, sans-serif; color: #4a5763; margin: 0 0 10pt; }
+.meta { font-size: 8.8pt; color: #5a6a77; border-top: 1.5pt solid #e2550a; padding-top: 6pt; margin-bottom: 12pt; display: flex; justify-content: space-between; }
+h2 { font-size: 12.5pt; margin: 15pt 0 5pt; break-after: avoid; }
+h2 span { color: #e2550a; margin-right: 6pt; }
+h3 { font-size: 10.4pt; margin: 9pt 0 3pt; break-after: avoid; }
+p { margin: 0 0 6pt; text-align: justify; hyphens: auto; }
+ul, ol { margin: 0 0 6pt; padding-left: 15pt; }
+li { margin-bottom: 2pt; }
+.abstract { background: #f3f5f7; border-left: 3pt solid #e2550a; padding: 8pt 11pt; margin-bottom: 4pt; }
+.abstract p { margin: 0; }
+code { font: 9pt Menlo, monospace; }
+table { border-collapse: collapse; width: 100%; font-size: 8.6pt; margin: 4pt 0 3pt; break-inside: avoid; }
+th, td { padding: 3.2pt 5pt; border-bottom: .6pt solid #d3dbe0; text-align: left; vertical-align: top; }
+th { color: #5a6a77; font-weight: 600; border-bottom: 1pt solid #9aa5ae; }
+table.num td, table.num th { text-align: right; }
+table.num td:first-child, table.num th:first-child { text-align: left; }
+table.num td span { color: #8a97a2; font-size: 7.4pt; }
+tr.ours td { background: #fde6d8; }
+figure { margin: 6pt 0 8pt; break-inside: avoid; }
+figure img { width: 100%; display: block; }
+figcaption, .tcap { font-size: 8.4pt; color: #5a6a77; margin-top: 3pt; }
+.tcap { font-family: "Helvetica Neue", Helvetica, sans-serif; margin: 8pt 0 0; }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 12pt; break-inside: avoid; }
+.box { border: 1pt solid #e2550a; border-radius: 4pt; padding: 7pt 10pt; margin: 6pt 0 8pt; break-inside: avoid; }
+.box b { color: #e2550a; }
+.kpi { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8pt; margin: 6pt 0 9pt; break-inside: avoid; }
+.kpi div { background: #f3f5f7; border-radius: 4pt; padding: 6pt 8pt; font: 8.2pt/1.3 "Helvetica Neue", Helvetica, sans-serif; color: #4a5763; }
+.kpi b { display: block; font-size: 15pt; color: #e2550a; margin-bottom: 1pt; }
+.refs { font-size: 8.8pt; }
+.refs li { margin-bottom: 1.5pt; }
+.brk { break-before: page; }
+</style>
+</head>
+<body>
+
+<h1>Delivery Routing on the Street Network of Almaty</h1>
+<p class="sub">Shortest paths and the Travelling Salesman Problem on real OpenStreetMap data</p>
+<div class="meta"><span>CSS 222 Algorithms · Course project report</span><span>Islambek · December 2026</span><span>github.com/Damenzzzz/almaty-delivery-routing</span></div>
+
+<div class="abstract"><p><b>Abstract.</b> A courier leaves a warehouse in central Almaty, visits a list of pharmacies and returns. We split this task into two classic problems: finding the shortest path between two points on the street network (Level 1) and choosing the order of visits (Level 2, TSP). From OpenStreetMap we built a directed road graph with 2,437 intersections and 5,320 road segments, implemented nine routing methods from scratch in Python, and benchmarked them on 146 real pharmacy locations. Our final method computes a road-distance matrix with Dijkstra and then uses exact Held-Karp dynamic programming for orders of up to 12 addresses and Nearest Neighbor + 2-opt for larger ones. It is optimal on small orders, about 3.1% above the best tour we found on 100 stops, and 2.4× shorter than serving 20 orders in the order they arrived.</p></div>
+
+<h2><span>1</span>Problem</h2>
+<p>Delivery services in Almaty plan routes either by hand or in the order orders come in. Both ways waste distance. A planner that uses straight-line distances does not fix this either: on our data the real road distance between two addresses is on average <b>1.32×</b> the straight-line one, and because of one-way streets <b>53%</b> of address pairs have different distances in the two directions (difference above 50 m). The distance matrix is therefore <i>asymmetric</i>, and any method that assumes <i>d(A,B) = d(B,A)</i> works with wrong input.</p>
+<p>The task has two levels:</p>
+<ol>
+<li><b>Level 1 — shortest path.</b> Given two nodes of a weighted directed graph, find the shortest route between them. This is used to fill the N×N distance matrix between the depot and the delivery addresses.</li>
+<li><b>Level 2 — visiting order.</b> Given that matrix, find a closed tour that starts and ends at the depot, visits every address once and has minimal total length. This is the asymmetric Travelling Salesman Problem, which is NP-hard.</li>
+</ol>
+
+<h2><span>2</span>Data</h2>
+<p><b>Source.</b> All data comes from <b>OpenStreetMap</b> (OSM), downloaded through the public Overpass API and distributed under the Open Database License (ODbL). We considered other sources. Kaggle has no ready-made road graph of Almaty with direction information. 2GIS has the best local coverage, but its data is proprietary, its API is paid and its terms do not allow bulk export. OSM is open, reproducible (the download script is in the repository) and, most importantly, it stores the <code>oneway</code> tag that we need for a directed graph.</p>
+<p><b>Area.</b> A box of 43.215–43.265 N × 76.88–76.96 E, about 6.5 × 5.6 km of central Almaty. The depot is placed at (43.2556, 76.9445).</p>
+<p><b>Building the graph</b> (<code>data/download_osm.py</code>):</p>
+<ul>
+<li>We keep only drivable roads: <code>highway</code> classes from motorway down to residential and living_street, plus link roads.</li>
+<li>Each OSM way is cut at intersections, which are nodes shared by two or more ways. Each piece becomes an edge. Its weight is the sum of haversine distances along its geometry, so curved streets are measured correctly.</li>
+<li>Ways tagged <code>oneway=yes</code>, and roundabouts, add one directed edge. Ways tagged <code>oneway=-1</code> are reversed. All other ways add edges in both directions.</li>
+<li>We keep only the strongly connected component that contains a central node. It is found as the intersection of a forward and a backward BFS. This guarantees that every address can be reached from the depot and the courier can drive back.</li>
+</ul>
+<p><b>Delivery points.</b> 146 pharmacies (<code>amenity=pharmacy</code>) in the same area, each snapped to the nearest graph node. The result is two files, <code>almaty_graph.json</code> and <code>pharmacies.csv</code>, both stored in the repository.</p>
+
+<figure>
+<img src="fig/map.png">
+<figcaption><b>Figure 1.</b> The road graph (2,437 nodes, 5,320 directed edges), the 146 pharmacies (teal) and the depot (black square). The orange line is an optimal Held-Karp tour through 9 random pharmacies along real streets: 22.15 km. Nearest Neighbor gives 27.06 km for the same order (18.2% longer).</figcaption>
+</figure>
+
+<h2><span>3</span>Methods</h2>
+<h3>Level 1: shortest path</h3>
+<ul>
+<li><b>Dijkstra with a binary heap.</b> Our main method. It uses Python's <code>heapq</code> with lazy deletion: instead of a decrease-key operation we push a new entry, and outdated entries are skipped when popped. It can also record a step-by-step trace for the website.</li>
+<li><b>Dijkstra with an array</b> (O(V²)). The textbook version without a priority queue. It is a baseline that shows why the heap matters.</li>
+<li><b>BFS.</b> Minimises the number of edges, not metres. It is a baseline that shows why the weights matter.</li>
+<li><b>A*.</b> Dijkstra guided by the heuristic h(v) = straight-line distance from v to the target. A straight line is never longer than a road, so h is admissible and consistent, and A* returns the same optimal path as Dijkstra.</li>
+</ul>
+<p>The distance matrix for N points needs N full Dijkstra runs, one from each point. We also store the predecessor arrays so that the final tour can be drawn along real streets.</p>
+
+<h3>Level 2: visiting order</h3>
+<ul>
+<li><b>Arrival order</b>: visit the addresses in the order they came in. This is the baseline of a business without any planner.</li>
+<li><b>Nearest Neighbor (NN)</b>: a greedy method that always drives to the closest unvisited point.</li>
+<li><b>2-opt</b>: local search. Starting from the NN tour, it reverses a segment whenever this makes the tour shorter, and repeats until no move helps. A segment reversed in an asymmetric matrix changes the direction of every edge inside it, so we recompute the full tour length for each move. This gives O(n) per move.</li>
+<li><b>MST walk</b>: builds a minimum spanning tree with Prim's algorithm on the symmetrised matrix min(d<sub>ij</sub>, d<sub>ji</sub>) and visits it in DFS preorder. The 2-approximation guarantee only holds for symmetric metrics, so here it is a heuristic.</li>
+<li><b>Held-Karp</b>: exact dynamic programming over subsets. dp[mask][j] is the shortest path that starts at the depot, visits exactly the set <i>mask</i> and ends at j.</li>
+<li><b>Branch &amp; Bound</b>: exact DFS over partial tours. A branch is cut when its current length plus a lower bound (the sum of the cheapest outgoing edge of each remaining point) is no better than the best tour found so far. The NN tour is used as the first upper bound.</li>
+</ul>
+
+<table>
+<tr><th>Method</th><th>Type</th><th>Time</th><th>Memory</th></tr>
+<tr><td>Dijkstra, binary heap</td><td>exact</td><td>O((V + E) log V)</td><td>O(V + E)</td></tr>
+<tr><td>Dijkstra, array</td><td>exact</td><td>O(V²)</td><td>O(V)</td></tr>
+<tr><td>A* (haversine)</td><td>exact</td><td>O((V + E) log V) worst case, in practice far fewer nodes</td><td>O(V)</td></tr>
+<tr><td>BFS</td><td>wrong for weighted graphs</td><td>O(V + E)</td><td>O(V)</td></tr>
+<tr><td>Distance matrix</td><td>exact</td><td>O(N (V + E) log V)</td><td>O(N² + NV)</td></tr>
+<tr><td>Nearest Neighbor</td><td>greedy</td><td>O(n²)</td><td>O(n)</td></tr>
+<tr><td>2-opt</td><td>local search</td><td>O(n³) per pass (n² moves × O(n))</td><td>O(n)</td></tr>
+<tr><td>MST walk (Prim + DFS)</td><td>approximation</td><td>O(n²)</td><td>O(n²)</td></tr>
+<tr><td>Held-Karp</td><td>exact</td><td>O(n² · 2ⁿ)</td><td>O(n · 2ⁿ)</td></tr>
+<tr><td>Branch &amp; Bound</td><td>exact</td><td>O(n!) worst case</td><td>O(n)</td></tr>
+</table>
+<p class="tcap"><b>Table 1.</b> Methods and their complexity. V and E are the graph's nodes and edges, N is the number of matrix points and n is the number of tour points.</p>
+
+<div class="box"><b>Our method.</b> (1) Snap the addresses to graph nodes. (2) Build the road-distance matrix with heap-based Dijkstra. (3) If there are at most 12 addresses (13 points with the depot), solve exactly with Held-Karp, which takes about 7.1 ms. Otherwise run Nearest Neighbor followed by 2-opt. (4) Restore the street geometry of the chosen tour from the stored predecessor arrays.</div>
+
+<h2><span>4</span>Implementation</h2>
+<p>The project is written in Python 3.12. It has four independent parts: <code>algorithms/</code> (graph, Dijkstra, A*, matrix, TSP, comparison; no graph libraries), <code>backend/</code> (a FastAPI service with endpoints <code>/api/graph</code>, <code>/api/shortest</code>, <code>/api/route</code> and <code>/api/bench</code>), <code>frontend/</code> (a presentation website built with Leaflet and Chart.js that animates the Dijkstra/A* trace node by node, shows the priority queue with outdated entries, and animates NN, 2-opt and MST on a live map) and <code>experiments/</code> (the benchmark). Correctness is checked with pytest. Dijkstra is compared with <code>networkx</code> on 30 random pairs. A* and the array version must return the same distances as Dijkstra. Held-Karp and Branch &amp; Bound are compared with brute force for n = 4, 6 and 8. 2-opt must never be longer than NN.</p>
+
+<h2 class="brk"><span>5</span>Experiments</h2>
+<p><b>Setup.</b> Random seed 42. Level 1: 40 random pairs of graph nodes. Level 2: random subsets of pharmacies plus the depot. For n = 5…12 there are 10 trials per size, and the optimum is known from Held-Karp. For n = 20, 50 and 100 there are 8 trials, and the gap is measured against the best tour any method found. Everything is pure Python on a laptop, single thread.</p>
+
+<div class="kpi">
+<div><b>×126</b>heap Dijkstra is faster than the O(V²) array version</div>
+<div><b>×3.7</b>fewer nodes settled by A* than by Dijkstra</div>
+<div><b>+2.0%</b>average 2-opt gap to optimum, n = 5…12</div>
+<div><b>×2.4</b>shorter than arrival order on 20 points</div>
+</div>
+
+<h3>Level 1</h3>
+<div class="pair">
+<div>
+<table class="num">
+<tr><th>Method</th><th>ms / query</th><th>nodes settled</th><th>path length</th></tr>
+<tr><td>Dijkstra (heap)</td><td>0.48</td><td>1205</td><td>optimal</td></tr>
+<tr><td>Dijkstra (array)</td><td>60.7</td><td>1205</td><td>optimal</td></tr>
+<tr><td>A*</td><td>0.85</td><td>328</td><td>optimal</td></tr>
+<tr><td>BFS</td><td>0.68</td><td>1262</td><td>+14.9%</td></tr>
+</table>
+<p class="tcap"><b>Table 2.</b> Shortest-path queries, averaged over 40 pairs.</p>
+<p style="margin-top:6pt">The heap matters most: the same algorithm with a linear scan for the minimum is 126 times slower. A* settles 3.7 times fewer nodes, but in our Python code its time per query is not lower. Every push computes a haversine with trigonometric functions, and on a graph of only 2,437 nodes this cost uses up the savings. On a city-sized graph the gap in settled nodes would turn into a real speed-up. BFS is fast but returns paths that are 14.9% longer, because it counts edges instead of metres.</p>
+</div>
+<figure style="margin:0"><img src="fig/sp.png"><figcaption><b>Figure 2.</b> Nodes taken from the queue per query. A* explores only the area in the direction of the target.</figcaption></figure>
+</div>
+
+<h3>Level 2</h3>
+<div class="pair">
+<figure><img src="fig/time.png"><figcaption><b>Figure 3.</b> Running time, log–log. Held-Karp grows about ×2.5 per added point. Branch &amp; Bound is 8× slower at n = 12 (59 ms). 2-opt on 100 points takes 41 ms.</figcaption></figure>
+<figure><img src="fig/gap.png"><figcaption><b>Figure 4.</b> Distance above the optimum, n = 5…12. Average: MST +12.0%, NN +10.8%, 2-opt on straight lines +3.6%, 2-opt on roads +2.0%.</figcaption></figure>
+</div>
+
+<table class='num'><tr><th>n</th><th>Arrival order</th><th>Nearest Neighbor</th><th>MST walk</th><th>2-opt on straight lines</th><th>NN + 2-opt</th><th>Held-Karp</th><th>Branch & Bound</th></tr><tr><td>5</td><td>20.1 <span>0.00</span></td><td>16.9 <span>0.00</span></td><td>17.0 <span>0.01</span></td><td>16.1 <span>0.01</span></td><td>15.7 <span>0.01</span></td><td>15.7 <span>0.01</span></td><td>15.7 <span>0.02</span></td></tr><tr><td>6</td><td>21.8 <span>0.00</span></td><td>16.9 <span>0.01</span></td><td>16.9 <span>0.01</span></td><td>16.0 <span>0.02</span></td><td>15.8 <span>0.03</span></td><td>15.7 <span>0.03</span></td><td>15.7 <span>0.04</span></td></tr><tr><td>7</td><td>26.8 <span>0.00</span></td><td>18.8 <span>0.00</span></td><td>19.6 <span>0.01</span></td><td>17.7 <span>0.02</span></td><td>17.1 <span>0.02</span></td><td>16.9 <span>0.09</span></td><td>16.9 <span>0.15</span></td></tr><tr><td>8</td><td>28.6 <span>0.00</span></td><td>19.3 <span>0.01</span></td><td>18.8 <span>0.01</span></td><td>18.0 <span>0.05</span></td><td>17.8 <span>0.04</span></td><td>17.7 <span>0.23</span></td><td>17.7 <span>0.47</span></td></tr><tr><td>9</td><td>36.0 <span>0.00</span></td><td>22.3 <span>0.01</span></td><td>22.7 <span>0.02</span></td><td>20.8 <span>0.04</span></td><td>20.5 <span>0.05</span></td><td>20.0 <span>0.47</span></td><td>20.0 <span>1.47</span></td></tr><tr><td>10</td><td>37.6 <span>0.00</span></td><td>24.2 <span>0.01</span></td><td>25.4 <span>0.02</span></td><td>23.4 <span>0.06</span></td><td>22.9 <span>0.06</span></td><td>22.1 <span>1.20</span></td><td>22.1 <span>4.73</span></td></tr><tr><td>11</td><td>38.4 <span>0.00</span></td><td>25.3 <span>0.01</span></td><td>24.5 <span>0.02</span></td><td>22.2 <span>0.08</span></td><td>21.9 <span>0.09</span></td><td>21.6 <span>2.96</span></td><td>21.6 <span>20.30</span></td></tr><tr><td>12</td><td>45.9 <span>0.00</span></td><td>26.6 <span>0.01</span></td><td>27.6 <span>0.02</span></td><td>24.9 <span>0.10</span></td><td>24.9 <span>0.09</span></td><td>23.6 <span>7.11</span></td><td>23.6 <span>59.37</span></td></tr><tr><td>20</td><td>77.6 <span>0.00</span></td><td>36.6 <span>0.01</span></td><td>37.9 <span>0.05</span></td><td>32.4 <span>0.50</span></td><td>32.2 <span>0.45</span></td><td>—</td><td>—</td></tr><tr><td>50</td><td>187.1 <span>0.00</span></td><td>56.4 <span>0.07</span></td><td>60.3 <span>0.24</span></td><td>51.4 <span>6.78</span></td><td>53.2 <span>6.15</span></td><td>—</td><td>—</td></tr><tr><td>100</td><td>391.7 <span>0.00</span></td><td>85.9 <span>0.26</span></td><td>89.5 <span>1.03</span></td><td>78.4 <span>56.68</span></td><td>79.7 <span>41.03</span></td><td>—</td><td>—</td></tr></table>
+<p class="tcap"><b>Table 3.</b> Average tour length in km, with time in ms in grey. n includes the depot. Held-Karp and B&amp;B were run only for n ≤ 13. The "2-opt on straight lines" tour is optimised on straight-line distances but measured on roads.</p>
+
+<div class="pair" style="margin-top:8pt">
+<figure style="margin:0"><img src="fig/naive.png"><figcaption><b>Figure 5.</b> Arrival order compared with our method. The gap grows with n: ×2.4 on 20 points and ×4.9 on 100.</figcaption></figure>
+<div>
+<p><b>What the numbers say.</b></p>
+<ul>
+<li><b>Exact is affordable where it matters.</b> A typical courier trip has 5–12 stops. For that size Held-Karp takes milliseconds and removes the remaining 2–6% that 2-opt leaves. Above about 15 points it becomes too expensive (2ⁿ), and 2-opt takes over.</li>
+<li><b>Branch &amp; Bound is not worth it here.</b> It gives the same optimum as Held-Karp, but it is slower and its running time is unpredictable, because it depends on how well the bound cuts branches.</li>
+<li><b>Greedy methods are not enough.</b> On average our route is 9.2% shorter than NN and 11.2% shorter than the MST walk.</li>
+</ul>
+</div>
+</div>
+
+<h2><span>6</span>Why our approach, and where it is not better</h2>
+<p>Compared with every baseline we tested, the method wins on the main metric. The tour length is optimal up to 12 addresses, and for larger orders it stays a few percent above the best tour we found. Answers arrive in tens of milliseconds even on 100 stops. The road graph is what makes the numbers real. A straight-line model underestimates the trip by about 32% and knows nothing about one-way streets, so its kilometres and arrival times are wrong even when its order is good.</p>
+<p>We should also say where the result is weaker. The <i>order</i> chosen by 2-opt on straight lines is often close to ours, and on large instances it was sometimes slightly better: at n = 50 it was +0.9% against our +4.4%, and at n = 100 it was +1.4% against +3.1%. The reason is that 2-opt is a local search. The local optimum it stops in depends on the starting tour, and with 50–100 points two runs can end in different optima. This is variation between two local optima, not a systematic advantage of straight lines. It also points to a cheap improvement: run 2-opt from several starting tours and keep the best one.</p>
+
+<h2><span>7</span>Business value</h2>
+<p>The saving in distance becomes money directly. As an example, take a pharmacy chain with 10 couriers, each driving 80 km a day for 26 working days. That is 20,800 km a month. Replacing nearest-neighbour planning, which is how an experienced dispatcher routes, with our method saves about 9.2%, or roughly 1,900 km a month. At an assumed 45 ₸ per km for fuel and wear, this is about 86,000 ₸ a month. Replacing arrival-order delivery saves much more, because there the routes are 2–5 times longer. The same saved time can be used for more deliveries per shift or for meeting delivery windows. The cost of adopting the method is low: it uses only free OSM data, runs on one machine and answers in milliseconds. The website's calculator lets you change all these assumptions.</p>
+
+<h2><span>8</span>Limitations and future work</h2>
+<ul>
+<li>Edge weights are distances, not travel times. Traffic, speed limits and turn restrictions are not modelled. Time-dependent weights would fit into the same Dijkstra code.</li>
+<li>There is one courier with no capacity limit and no time windows. The natural next step is the Vehicle Routing Problem: split orders between couriers, then run our method for each courier.</li>
+<li>The area is only central Almaty. For the whole city, A* or contraction hierarchies would be needed for the matrix, and the code would have to be faster than pure Python.</li>
+<li>2-opt could be strengthened with Or-opt moves and several random starts.</li>
+</ul>
+
+<h2><span>9</span>Conclusion</h2>
+<p>We turned a practical delivery task into two algorithmic problems and solved both on real data. On the shortest-path side, the heap-based Dijkstra is the right tool: it is exact and fast, and the array and BFS baselines show why each design choice matters. On the ordering side, no single method is best for every size. Held-Karp is optimal and fast enough for real courier trips, and NN + 2-opt scales to 100 stops with a small loss. Together with distances measured on real roads, this gives routes that are shorter than both the manual and the greedy approaches by a measurable amount.</p>
+
+<h2>References</h2>
+<ol class="refs">
+<li>OpenStreetMap contributors. Planet dump, Overpass API. openstreetmap.org, licensed under ODbL 1.0.</li>
+<li>E. W. Dijkstra. A note on two problems in connexion with graphs. <i>Numerische Mathematik</i> 1, 1959.</li>
+<li>P. E. Hart, N. J. Nilsson, B. Raphael. A formal basis for the heuristic determination of minimum cost paths. <i>IEEE Trans. SSC</i> 4(2), 1968.</li>
+<li>M. Held, R. M. Karp. A dynamic programming approach to sequencing problems. <i>J. SIAM</i> 10(1), 1962.</li>
+<li>G. A. Croes. A method for solving traveling-salesman problems. <i>Operations Research</i> 6(6), 1958.</li>
+<li>D. J. Rosenkrantz, R. E. Stearns, P. M. Lewis. An analysis of several heuristics for the traveling salesman problem. <i>SIAM J. Comput.</i> 6(3), 1977.</li>
+<li>T. H. Cormen, C. E. Leiserson, R. L. Rivest, C. Stein. <i>Introduction to Algorithms</i>, 4th ed. MIT Press, 2022.</li>
+</ol>
+
+</body>
+</html>

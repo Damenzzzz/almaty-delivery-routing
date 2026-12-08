@@ -6,6 +6,7 @@ algorithms/    graph, dijkstra (+ O(V²), BFS), astar, matrix, tsp, compare
 backend/       main.py — FastAPI
 frontend/      сайт-презентация (Leaflet + Chart.js)
 experiments/   bench.py → results.json
+report/        build.py → report.pdf (отчёт на английском)
 tests/         сверка с networkx и полным перебором
 ```
 
@@ -25,4 +26,5 @@ uv pip install --python .venv/bin/python -r requirements.txt
 .venv/bin/python data/download_osm.py
 PYTHONPATH=. .venv/bin/python experiments/bench.py
 .venv/bin/python -m pytest -q
+PYTHONPATH=. .venv/bin/python report/build.py
 ```
